@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo clippy --all-targets --no-default-features -- -D warnings
+      - run: cargo test --all-features
+      - run: cargo test --no-default-features
+      - run: cargo doc --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo package --locked
+
+  php-export:
+    # The export against a real Laravel application: it must still give src/locales.rs.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+      - run: composer create-project laravel/laravel /tmp/app --no-interaction --prefer-dist
+      - run: composer require nesbot/carbon:3.15.1 --working-dir=/tmp/app --no-interaction
+      - run: |
+          php -d memory_limit=1G export/carbon-export.php /tmp/app/vendor/autoload.php > /tmp/locales.rs
+          cp /tmp/locales.rs src/locales.rs
+          cargo fmt
+          git diff --exit-code src/locales.rs
